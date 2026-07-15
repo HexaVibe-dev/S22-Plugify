@@ -39,6 +39,9 @@ interface Product {
   api_key?: string[];
   product_images?: ProductImage[];
   product_variants?: ProductVariant[];
+  author?: string;
+  author_profile?: string;
+  homepage?: string;
 }
 
 export function ProductCrudClient({ initialProducts }: { initialProducts: Product[] }) {
@@ -98,7 +101,7 @@ export function ProductCrudClient({ initialProducts }: { initialProducts: Produc
       { name: 'Single Domain single layout', price: 99, domain_count: 1, layout_count: 1, billing_cycle: 'monthly' },
       { name: 'Multiple domain multiple layout', price: 299, domain_count: 5, layout_count: 5, billing_cycle: 'monthly' }
     ]);
-    reset({ name: '', description: '', price: 99 });
+    reset({ name: '', description: '', price: 99, author: '', author_profile: '', homepage: '' });
     setApiKeys(['']);
     setCurrentStep(1);
     setIsModalOpen(true);
@@ -144,6 +147,9 @@ export function ProductCrudClient({ initialProducts }: { initialProducts: Produc
       name: product.name,
       description: product.description,
       price: firstPrice,
+      author: product.author || '',
+      author_profile: product.author_profile || '',
+      homepage: product.homepage || '',
     });
     setCurrentStep(1);
     setIsModalOpen(true);
@@ -337,6 +343,9 @@ export function ProductCrudClient({ initialProducts }: { initialProducts: Produc
     const formData = new FormData();
     formData.append('name', data.name);
     formData.append('description', data.description || '');
+    formData.append('author', data.author || '');
+    formData.append('author_profile', data.author_profile || '');
+    formData.append('homepage', data.homepage || '');
     const basePrice = variants.length > 0 ? Number(variants[0].price) : 99;
     formData.append('price', String(basePrice));
     formData.append('is_active', 'true'); // defaults to true on saves
@@ -445,6 +454,16 @@ export function ProductCrudClient({ initialProducts }: { initialProducts: Produc
                       {imageCount} {imageCount === 1 ? 'file' : 'files'}
                     </TableCell>
                     <TableCell className="text-right py-4 pr-4 space-x-2 shrink-0">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        href={`/admin/products/${p.id}/plugin`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 border border-blue-200/80 text-blue-700 hover:bg-blue-100 hover:text-blue-900 rounded-lg text-[11px] font-bold transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+                        title="Manage Plugin Versions"
+                      >
+                        <Layers className="h-3 w-3" />
+                        <span>Manage</span>
+                      </Button>
                       <Button
                         variant="outline"
                         size="sm"
@@ -588,6 +607,27 @@ export function ProductCrudClient({ initialProducts }: { initialProducts: Produc
                   {...register('description')}
                 />
                 {errors.description && <span className="text-xs text-destructive font-medium">{errors.description.message}</span>}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Input
+                  label="Author (Optional)"
+                  placeholder="Solution22"
+                  error={errors.author?.message}
+                  {...register('author')}
+                />
+                <Input
+                  label="Author Profile URL (Optional)"
+                  placeholder="https://yourdomain.com"
+                  error={errors.author_profile?.message}
+                  {...register('author_profile')}
+                />
+                <Input
+                  label="Homepage URL (Optional)"
+                  placeholder="https://yourdomain.com"
+                  error={errors.homepage?.message}
+                  {...register('homepage')}
+                />
               </div>
             </div>
           )}

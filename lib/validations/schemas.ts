@@ -62,6 +62,9 @@ export const productSchema = z.object({
   name: z.string().min(1, 'Product name is required').max(150, 'Name must be under 150 characters'),
   description: z.string().max(2000, 'Description must be under 2000 characters').optional().or(z.literal('')),
   price: z.number({ message: 'Price must be a number' }).positive('Price must be greater than zero'),
+  author: z.string().max(100, 'Author must be under 100 characters').optional().or(z.literal('')),
+  author_profile: z.string().max(255, 'Author profile link must be under 255 characters').optional().or(z.literal('')),
+  homepage: z.string().max(255, 'Homepage link must be under 255 characters').optional().or(z.literal('')),
 });
 export type SignUpInput = z.infer<typeof signUpSchema>;
 export type SignInInput = z.infer<typeof signInSchema>;

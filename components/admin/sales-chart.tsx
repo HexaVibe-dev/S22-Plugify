@@ -16,9 +16,15 @@ interface SalesChartProps {
 }
 
 export default function SalesChart({ data }: SalesChartProps) {
+  const [isMounted, setIsMounted] = React.useState(false);
+  React.useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
   return (
     <div className="w-full h-72 min-w-0 min-h-0">
-      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+      {isMounted ? (
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
         <LineChart
           data={data}
           margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
@@ -64,6 +70,9 @@ export default function SalesChart({ data }: SalesChartProps) {
           />
         </LineChart>
       </ResponsiveContainer>
+      ) : (
+        <div className="h-full w-full animate-pulse bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-xs text-slate-400 font-medium">Loading sales graph...</div>
+      )}
     </div>
   );
 }

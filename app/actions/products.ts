@@ -113,9 +113,12 @@ export async function createProductAction(formData: FormData) {
   const isActive = formData.get('is_active') === 'true';
   const variantsStr = formData.get('variants') as string;
   const apiKeys = formData.getAll('apiKeys') as string[];
+  const author = formData.get('author') as string || '';
+  const authorProfile = formData.get('author_profile') as string || '';
+  const homepage = formData.get('homepage') as string || '';
 
   // Validate fields via Zod
-  const validation = productSchema.safeParse({ name, description, price });
+  const validation = productSchema.safeParse({ name, description, price, author, author_profile: authorProfile, homepage });
   if (!validation.success) {
     return { success: false, error: validation.error.issues[0].message };
   }
@@ -142,6 +145,9 @@ export async function createProductAction(formData: FormData) {
       is_active: isActive,
       plugin_file_url: pluginFileUrl,
       api_key: apiKeys.length > 0 ? apiKeys : null,
+      author: author || null,
+      author_profile: authorProfile || null,
+      homepage: homepage || null,
     })
     .select()
     .single();
@@ -240,8 +246,11 @@ export async function updateProductAction(productId: string, formData: FormData)
   const isActive = formData.get('is_active') === 'true';
   const variantsStr = formData.get('variants') as string;
   const apiKeys = formData.getAll('apiKeys') as string[];
+  const author = formData.get('author') as string || '';
+  const authorProfile = formData.get('author_profile') as string || '';
+  const homepage = formData.get('homepage') as string || '';
 
-  const validation = productSchema.safeParse({ name, description, price });
+  const validation = productSchema.safeParse({ name, description, price, author, author_profile: authorProfile, homepage });
   if (!validation.success) {
     return { success: false, error: validation.error.issues[0].message };
   }
@@ -268,6 +277,9 @@ export async function updateProductAction(productId: string, formData: FormData)
     price,
     is_active: isActive,
     api_key: apiKeys.length > 0 ? apiKeys : null,
+    author: author || null,
+    author_profile: authorProfile || null,
+    homepage: homepage || null,
     updated_at: new Date().toISOString()
   };
   if (pluginFileUrl !== undefined) {

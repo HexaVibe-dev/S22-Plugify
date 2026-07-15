@@ -526,7 +526,7 @@ export async function updatePurchasedDomainAction(domainId: string, domainName: 
 
   const { data, error } = await supabase
     .from('purchased_domains')
-    .update({ domain_name: trimmedDomain })
+    .update({ domain_name: trimmedDomain, is_active: false })
     .eq('id', domainId)
     .eq('user_id', user.id)
     .select();

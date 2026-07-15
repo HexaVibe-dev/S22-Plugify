@@ -56,6 +56,7 @@ export default async function CustomerDashboardPage() {
           order_items (
             *,
             products (
+              slug,
               plugin_file_url
             )
           )

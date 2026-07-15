@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { getDomainFromHeaders } from '../../../../lib/supabase/get-domain';
 
 export async function POST(request: Request) {
   try {
@@ -13,12 +14,13 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const { domain, email, license_key, licenseKey, plugin_name, pluginName } = body;
+    const domain = getDomainFromHeaders(request);
+    const { email, license_key, licenseKey, plugin_name, pluginName } = body;
     const incomingLicenseKey = license_key || licenseKey;
     const incomingPluginName = plugin_name || pluginName;
     if (!domain || !email || !incomingLicenseKey || !incomingPluginName) {
       return NextResponse.json(
-        { status: false, error: 'Missing required fields: domain, email, license_key, and plugin_name are required.' },
+        { status: false, error: 'Missing required fields: domain (in request headers), email, license_key, and plugin_name (in body) are required.' },
         { status: 400 }
       );
     }
@@ -133,58 +135,31 @@ export async function POST(request: Request) {
     // Fetch registered domains from purchased_domains
     const { data: dbDomains, error: domainsError } = await supabaseAdmin
       .from('purchased_domains')
-      .select('id, domain_name')
+      .select('id, domain_name, is_active')
       .eq('order_id', order.id);
 
     if (domainsError) {
-      console.error('Error fetching purchased domains:', domainsError);
+      console.error('Error fetching purchased_domains:', domainsError);
       return NextResponse.json(
         { status: false, error: 'Database error verifying domain.' },
         { status: 500 }
       );
     }
 
-    let hasMatchingDomain = false;
-    let emptySlotId: string | null = null;
+    let hasMatchingActiveDomain = false;
 
     if (dbDomains && dbDomains.length > 0) {
       for (const slot of dbDomains) {
-        if (slot.domain_name && isDomainMatching(slot.domain_name, trimmedDomain)) {
-          hasMatchingDomain = true;
+        if (slot.domain_name && slot.is_active && isDomainMatching(slot.domain_name, trimmedDomain)) {
+          hasMatchingActiveDomain = true;
           break;
         }
-        if (!slot.domain_name && !emptySlotId) {
-          emptySlotId = slot.id;
-        }
       }
-
-      if (!hasMatchingDomain && emptySlotId) {
-        // Automatically allocate the empty slot to this domain!
-        const cleanedReqDomain = cleanDomain(trimmedDomain);
-        const { error: updateError } = await supabaseAdmin
-          .from('purchased_domains')
-          .update({ domain_name: cleanedReqDomain })
-          .eq('id', emptySlotId);
-
-        if (updateError) {
-          console.error('Failed to auto-allocate domain slot:', updateError);
-          return NextResponse.json(
-            { status: false, error: 'Database error assigning domain.' },
-            { status: 500 }
-          );
-        }
-        hasMatchingDomain = true;
-      }
-    } else {
-      // Fallback: legacy check (domain column has been removed from orders table)
     }
 
-    if (!hasMatchingDomain) {
-      const registeredList = dbDomains && dbDomains.length > 0
-        ? dbDomains.map((d: any) => d.domain_name || 'Not configured').join(', ')
-        : 'None';
+    if (!hasMatchingActiveDomain) {
       return NextResponse.json(
-        { status: false, error: `License domain mismatch.` },
+        { status: false, error: `License key is not active for this domain.` },
         { status: 401 }
       );
     }

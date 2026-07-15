@@ -18,6 +18,7 @@ import { getProductAction } from '../../app/actions/products';
 import { updateProfileAction, changePasswordAction } from '../../app/actions/settings';
 import { Modal } from '../ui/modal';
 import { updatePurchasedDomainAction } from '../../app/actions/orders';
+import { getPluginDownloadUrlAction } from '../../app/actions/plugins';
 
 const profileUpdateSchema = z.object({
   firstName: z.string().min(1, 'First name is required').max(50),
@@ -432,7 +433,31 @@ export function CustomerDashboardClient({ profile, subscriptions, orders, notifi
                           {/* Action Buttons Row */}
                           <div className="grid grid-cols-2 gap-3 pt-1">
                             {/* Zip Download */}
-                            {item.products?.plugin_file_url ? (
+                            {item.products?.slug ? (
+                              <Button
+                                onClick={async () => {
+                                  try {
+                                    const res = await getPluginDownloadUrlAction({
+                                      slug: item.products!.slug!,
+                                      version: 'latest',
+                                      licenseKey: licenseKey
+                                    });
+                                    if (res.success && res.signedUrl) {
+                                      window.open(res.signedUrl, '_blank');
+                                    } else {
+                                      showToast('Download Error', 'error', res.error || 'Failed to get download URL.');
+                                    }
+                                  } catch (err: any) {
+                                    showToast('Download Error', 'error', err.message);
+                                  }
+                                }}
+                                variant="outline"
+                                className="w-full inline-flex items-center justify-center gap-1.5 h-9 text-[11px] font-bold bg-white hover:bg-slate-50 border-slate-200 text-slate-800 rounded-xl shadow-sm cursor-pointer"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                Download Plugin
+                              </Button>
+                            ) : item.products?.plugin_file_url ? (
                               <Button
                                 href={item.products.plugin_file_url}
                                 target="_blank"
@@ -518,9 +543,18 @@ export function CustomerDashboardClient({ profile, subscriptions, orders, notifi
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
-                              <Badge variant="success" className="font-mono text-[10px] py-1 px-2.5 rounded-lg font-bold bg-indigo-50 border-indigo-150 text-indigo-700">
+                              <Badge variant="outline" className="font-mono text-[10px] py-1 px-2.5 rounded-lg font-bold">
                                 {slot.domain_name}
                               </Badge>
+                              {slot.is_active ? (
+                                <Badge variant="success" className="text-[9px] font-bold py-0.5 px-1.5 shrink-0">
+                                  Active
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-[9px] font-bold py-0.5 px-1.5 shrink-0 text-slate-455 border-slate-200 bg-slate-50/50">
+                                  Inactive
+                                </Badge>
+                              )}
                               {/* <Button
                                 variant="outline"
                                 size="sm"

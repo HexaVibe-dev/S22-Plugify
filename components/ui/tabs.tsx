@@ -29,7 +29,7 @@ export function Tabs({ defaultValue, value, onValueChange, className = '', child
   );
 }
 
-export interface TabsListProps extends React.HTMLAttributes<HTMLDivElement> {}
+export interface TabsListProps extends React.HTMLAttributes<HTMLDivElement> { }
 
 export function TabsList({ className = '', children, ...props }: TabsListProps) {
   return (
