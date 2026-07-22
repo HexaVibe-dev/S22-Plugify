@@ -1,26 +1,30 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
-import { getDomainFromHeaders } from '../../../../lib/supabase/get-domain';
+import { getDomainFromHeaders, isDomainMatching, parseRequestBody, isLocalhostDomain } from '../../../../lib/supabase/get-domain';
+import { createAdminClient } from '../../../../lib/supabase/admin';
 
 export async function POST(request: Request) {
   try {
-    let body;
-    try {
-      body = await request.json();
-    } catch (err) {
-      return NextResponse.json(
-        { status: false, error: 'Invalid JSON payload. Please check your JSON syntax (e.g. missing commas).' },
-        { status: 400 }
-      );
-    }
-    const domain = getDomainFromHeaders(request);
-    const { email, license_key, licenseKey, plugin_name, pluginName } = body;
+    const body = await parseRequestBody(request);
+    const fallbackDomain =
+      body?.domain ||
+      body?.domain_name ||
+      body?.site_url ||
+      body?.home_url ||
+      body?.url ||
+      body?.site ||
+      body?.website ||
+      null;
+    const domain = getDomainFromHeaders(request, fallbackDomain);
+    console.log('Domain::', domain);
+
+    const { email, license_key, licenseKey, plugin_name, pluginName } = body || {};
     const incomingLicenseKey = license_key || licenseKey;
     const incomingPluginName = plugin_name || pluginName;
+
     if (!domain || !email || !incomingLicenseKey || !incomingPluginName) {
       return NextResponse.json(
-        { status: false, error: 'Missing required fields: domain (in request headers), email, license_key, and plugin_name (in body) are required.' },
+        { status: false, error: 'Missing required fields: domain (in request headers or body), email, license_key, and plugin_name (in body) are required.' },
         { status: 400 }
       );
     }
@@ -38,10 +42,7 @@ export async function POST(request: Request) {
     const trimmedPluginName = incomingPluginName.trim().toLowerCase();
 
     // Create a service role client to query all orders bypassing RLS
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const supabaseAdmin = createAdminClient();
 
     // Query license key matching the trimmedLicenseKey and join its associated order
     const { data: license, error: queryError } = await supabaseAdmin
@@ -104,64 +105,40 @@ export async function POST(request: Request) {
       );
     }
 
-    // Verify domain matches
-    const cleanDomain = (d: string) => {
-      return d
-        .trim()
-        .toLowerCase()
-        .replace(/^(https?:\/\/)?(www\.)?/i, '')
-        .replace(/\/+$/, '');
-    };
+    const isTestMode = isLocalhostDomain(trimmedDomain);
 
-    const isDomainMatching = (allowedRaw: string, reqRaw: string) => {
-      const allowed = cleanDomain(allowedRaw);
-      const req = cleanDomain(reqRaw);
+    // If not localhost, verify domain matches registered purchased_domains
+    if (!isTestMode) {
+      const { data: dbDomains, error: domainsError } = await supabaseAdmin
+        .from('purchased_domains')
+        .select('id, domain_name, is_active')
+        .eq('order_id', order.id);
 
-      if (!allowed || !req) return false;
-
-      // If they are exactly equal, they match.
-      if (allowed === req) return true;
-
-      // If the allowed domain contains a subdirectory path (e.g. "localhost/mysite" or "example.com/blog")
-      if (allowed.includes('/')) {
-        return req === allowed || req.startsWith(allowed + '/');
+      if (domainsError) {
+        console.error('Error fetching purchased_domains:', domainsError);
+        return NextResponse.json(
+          { status: false, error: 'Database error verifying domain.' },
+          { status: 500 }
+        );
       }
 
-      // If the allowed domain has no subdirectory path, compare the host/port part
-      // E.g., allowed = "localhost:3000", req = "localhost:3000/test" -> req.split('/')[0] is "localhost:3000"
-      return req.split('/')[0] === allowed;
-    };
+      let hasMatchingActiveDomain = false;
 
-    // Fetch registered domains from purchased_domains
-    const { data: dbDomains, error: domainsError } = await supabaseAdmin
-      .from('purchased_domains')
-      .select('id, domain_name, is_active')
-      .eq('order_id', order.id);
-
-    if (domainsError) {
-      console.error('Error fetching purchased_domains:', domainsError);
-      return NextResponse.json(
-        { status: false, error: 'Database error verifying domain.' },
-        { status: 500 }
-      );
-    }
-
-    let hasMatchingActiveDomain = false;
-
-    if (dbDomains && dbDomains.length > 0) {
-      for (const slot of dbDomains) {
-        if (slot.domain_name && slot.is_active && isDomainMatching(slot.domain_name, trimmedDomain)) {
-          hasMatchingActiveDomain = true;
-          break;
+      if (dbDomains && dbDomains.length > 0) {
+        for (const slot of dbDomains) {
+          if (slot.domain_name && slot.is_active && isDomainMatching(slot.domain_name, trimmedDomain)) {
+            hasMatchingActiveDomain = true;
+            break;
+          }
         }
       }
-    }
 
-    if (!hasMatchingActiveDomain) {
-      return NextResponse.json(
-        { status: false, error: `License key is not active for this domain.` },
-        { status: 401 }
-      );
+      if (!hasMatchingActiveDomain) {
+        return NextResponse.json(
+          { status: false, error: `License key is not active for this domain.` },
+          { status: 401 }
+        );
+      }
     }
 
     // Fetch custom API key associated with the product
@@ -199,7 +176,8 @@ export async function POST(request: Request) {
 
     const responseData: any = {
       status: true,
-      message: "License Verified Successfully",
+      message: isTestMode ? "License Verified Successfully (Test Mode)" : "License Verified Successfully",
+      mode: isTestMode ? "test" : "live",
       purchased_date: formatDate(license.purchased_date),
       expiry_date: formatDate(license.expiry_date),
       plan_name: license.plan_name,

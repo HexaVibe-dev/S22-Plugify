@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
-import { createClient as createSupabaseClient } from '@supabase/supabase-js';
-import { getDomainFromHeaders } from '../../../../lib/supabase/get-domain';
+import { getDomainFromHeaders, isDomainMatching, isLocalhostDomain } from '../../../../lib/supabase/get-domain';
+import { createAdminClient } from '../../../../lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const licenseKey = searchParams.get('license_key') || searchParams.get('licenseKey');
+  const fallbackDomain = searchParams.get('domain') || searchParams.get('site_url') || searchParams.get('url');
   // Read domain from request headers, with a fallback to query params
-  const domain = getDomainFromHeaders(request) || searchParams.get('domain');
+  const domain = getDomainFromHeaders(request, fallbackDomain);
 
   if (!licenseKey || !domain) {
     return NextResponse.json({ status: false, error: 'Missing required parameters. license_key (in query/headers) and domain (in query/headers) are required.' }, { status: 400 });
@@ -17,10 +18,7 @@ export async function GET(request: Request) {
   const trimmedLicenseKey = licenseKey.trim();
   const trimmedDomain = domain.trim().toLowerCase();
 
-  const supabaseAdmin = createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabaseAdmin = createAdminClient();
 
   try {
     // 1. Fetch license details
@@ -52,33 +50,23 @@ export async function GET(request: Request) {
       return NextResponse.json({ status: false, active: false, error: 'Associated order is not valid.' }, { status: 401 });
     }
 
-    // 2. Check if domain is registered in the slots and active
-    const cleanDomain = (d: string) => {
-      return d
-        .trim()
-        .toLowerCase()
-        .replace(/^(https?:\/\/)?(www\.)?/i, '')
-        .replace(/\/+$/, '');
-    };
+    // If request domain is localhost, allow check in test mode without checking purchased_domains table
+    if (isLocalhostDomain(trimmedDomain)) {
+      return NextResponse.json({
+        status: true,
+        active: true,
+        mode: 'test',
+        message: 'License key is active for localhost.'
+      });
+    }
 
-    const isDomainMatching = (allowedRaw: string, reqRaw: string) => {
-      const allowed = cleanDomain(allowedRaw);
-      const req = cleanDomain(reqRaw);
-      if (!allowed || !req) return false;
-      if (allowed === req) return true;
-      if (allowed.includes('/')) {
-        return req === allowed || req.startsWith(allowed + '/');
-      }
-      return req.split('/')[0] === allowed;
-    };
-
+    // 2. Check if domain is registered in the slots and active for live domains
     const { data: dbDomains } = await supabaseAdmin
       .from('purchased_domains')
       .select('domain_name, is_active')
       .eq('order_id', order.id);
 
     let isDomainRegisteredAndActive = false;
-    console.log('Domain Checking::', dbDomains)
     if (dbDomains && dbDomains.length > 0) {
       for (const slot of dbDomains) {
         if (slot.domain_name && slot.is_active && isDomainMatching(slot.domain_name, trimmedDomain)) {
@@ -89,9 +77,9 @@ export async function GET(request: Request) {
     }
 
     if (isDomainRegisteredAndActive) {
-      return NextResponse.json({ status: true, active: true, message: 'License key is active for this domain.' });
+      return NextResponse.json({ status: true, active: true, mode: 'live', message: 'License key is active for this domain.' });
     } else {
-      return NextResponse.json({ status: true, active: false, message: 'License key is valid but not activated for this domain.' });
+      return NextResponse.json({ status: true, active: false, mode: 'live', message: 'License key is valid but not activated for this domain.' });
     }
 
   } catch (error: any) {

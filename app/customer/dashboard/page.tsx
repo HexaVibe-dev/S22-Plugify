@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createClient } from '../../../lib/supabase/server';
-import { createClient as createSupabaseClient } from '@supabase/supabase-js';
+import { createAdminClient } from '../../../lib/supabase/admin';
 import { CustomerDashboardClient } from '../../../components/customer/customer-dashboard-client';
 
 export const revalidate = 0; // Disable caching to show real-time account updates
@@ -21,10 +21,7 @@ export default async function CustomerDashboardPage() {
 
     if (authUser) {
       // Use service-role client on the server to bypass RLS policies
-      const supabaseAdmin = createSupabaseClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.SUPABASE_SERVICE_ROLE_KEY!
-      );
+      const supabaseAdmin = createAdminClient();
 
       // 1. Fetch user profile from DB
       const { data: profile } = await supabaseAdmin

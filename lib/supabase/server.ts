@@ -1,5 +1,11 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import dns from 'dns';
+
+// Force IPv4 resolution order to prevent IPv6 DNS stalls on Windows
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {}
 
 export async function createClient() {
   const cookieStore = await cookies();
@@ -23,11 +29,25 @@ export async function createClient() {
         },
       },
       global: {
-        fetch: (url, options) => {
-          return fetch(url, {
-            ...options,
-            signal: options?.signal || AbortSignal.timeout(15000),
-          });
+        fetch: async (url, options) => {
+          try {
+            return await fetch(url, {
+              ...options,
+              signal: options?.signal || AbortSignal.timeout(8000),
+            });
+          } catch (err: any) {
+            if (
+              err?.name === 'TimeoutError' ||
+              err?.code === 'UND_ERR_CONNECT_TIMEOUT' ||
+              err?.message?.includes('fetch failed')
+            ) {
+              return await fetch(url, {
+                ...options,
+                signal: AbortSignal.timeout(10000),
+              });
+            }
+            throw err;
+          }
         },
       },
     }

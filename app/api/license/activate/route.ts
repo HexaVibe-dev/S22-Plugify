@@ -1,34 +1,34 @@
 import { NextResponse } from 'next/server';
-import { createClient as createSupabaseClient } from '@supabase/supabase-js';
-import { getDomainFromHeaders } from '../../../../lib/supabase/get-domain';
+import { getDomainFromHeaders, isDomainMatching, parseRequestBody, isLocalhostDomain } from '../../../../lib/supabase/get-domain';
+import { createAdminClient } from '../../../../lib/supabase/admin';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ status: false, error: 'Invalid JSON payload.' }, { status: 400 });
-    }
-
-    const domain = getDomainFromHeaders(request);
-    const { license_key, licenseKey, email } = body;
+    const body = await parseRequestBody(request);
+    const fallbackDomain =
+      body?.domain ||
+      body?.domain_name ||
+      body?.site_url ||
+      body?.home_url ||
+      body?.url ||
+      body?.site ||
+      body?.website ||
+      null;
+    const domain = getDomainFromHeaders(request, fallbackDomain);
+    const { license_key, licenseKey, email } = body || {};
     const incomingLicenseKey = license_key || licenseKey;
 
     if (!incomingLicenseKey || !domain) {
-      return NextResponse.json({ status: false, error: 'Missing required parameters. license_key (in body) and domain (in request headers) are required.' }, { status: 400 });
+      return NextResponse.json({ status: false, error: 'Missing required parameters. license_key (in body) and domain (in request headers or body) are required.' }, { status: 400 });
     }
 
     const trimmedLicenseKey = incomingLicenseKey.trim();
     const trimmedDomain = domain.trim().toLowerCase();
     const trimmedEmail = email ? email.trim().toLowerCase() : null;
 
-    const supabaseAdmin = createSupabaseClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const supabaseAdmin = createAdminClient();
 
     // 1. Fetch license key details
     const { data: license, error: licenseError } = await supabaseAdmin
@@ -65,26 +65,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ status: false, error: 'License email mismatch.' }, { status: 401 });
     }
 
-    // 2. Fetch and manage domain slots
-    const cleanDomain = (d: string) => {
-      return d
-        .trim()
-        .toLowerCase()
-        .replace(/^(https?:\/\/)?(www\.)?/i, '')
-        .replace(/\/+$/, '');
-    };
+    // If request domain is localhost, allow activation in test mode without checking purchased_domains table
+    if (isLocalhostDomain(trimmedDomain)) {
+      return NextResponse.json({
+        status: true,
+        mode: 'test',
+        message: 'License key activated successfully.'
+      });
+    }
 
-    const isDomainMatching = (allowedRaw: string, reqRaw: string) => {
-      const allowed = cleanDomain(allowedRaw);
-      const req = cleanDomain(reqRaw);
-      if (!allowed || !req) return false;
-      if (allowed === req) return true;
-      if (allowed.includes('/')) {
-        return req === allowed || req.startsWith(allowed + '/');
-      }
-      return req.split('/')[0] === allowed;
-    };
-
+    // 2. Fetch and manage domain slots for live domains
     const { data: dbDomains, error: domainsError } = await supabaseAdmin
       .from('purchased_domains')
       .select('id, domain_name, is_active')
@@ -97,21 +87,19 @@ export async function POST(request: Request) {
     let matchingSlot = null;
     if (dbDomains && dbDomains.length > 0) {
       for (const slot of dbDomains) {
-        console.log('slot::', slot)
         if (slot.domain_name && isDomainMatching(slot.domain_name, trimmedDomain)) {
           matchingSlot = slot;
           break;
         }
       }
     }
-    console.log('Slot checking::', matchingSlot)
 
     if (!matchingSlot) {
       return NextResponse.json({ status: false, error: 'This domain is not registered for this license key.' }, { status: 400 });
     }
 
     if (matchingSlot.is_active) {
-      return NextResponse.json({ status: true, message: 'License key already activated for this domain.' });
+      return NextResponse.json({ status: true, mode: 'live', message: 'License key already activated for this domain.' });
     }
 
     // Activate in the matching pre-registered slot
@@ -124,7 +112,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ status: false, error: 'Failed to save domain activation.' }, { status: 500 });
     }
 
-    return NextResponse.json({ status: true, message: 'License key activated successfully.' });
+    return NextResponse.json({ status: true, mode: 'live', message: 'License key activated successfully.' });
   } catch (error: any) {
     console.error('License activation error:', error);
     return NextResponse.json({ status: false, error: 'Internal server error.' }, { status: 500 });
