@@ -1,6 +1,7 @@
 'use server';
 
 import { createActionClient } from '../../lib/supabase/action';
+import { createPublicClient } from '../../lib/supabase/public';
 import { productSchema } from '../../lib/validations/schemas';
 import { revalidatePath } from 'next/cache';
 
@@ -216,6 +217,7 @@ export async function createProductAction(formData: FormData) {
     return { success: false, error: `Product created, but some images failed to upload: ${errMsg}` };
   }
 
+  revalidatePath('/');
   revalidatePath('/products', 'layout');
   return { success: true, productId: product.id };
 }
@@ -362,6 +364,7 @@ export async function updateProductAction(productId: string, formData: FormData)
     return { success: false, error: `Product info updated, but some files failed to upload: ${errMsg}` };
   }
 
+  revalidatePath('/');
   revalidatePath('/products', 'layout');
   return { success: true };
 }
@@ -427,6 +430,7 @@ export async function deleteProductAction(productId: string) {
     return { success: false, error: error.message };
   }
 
+  revalidatePath('/');
   revalidatePath('/products', 'layout');
   return { success: true };
 }
@@ -435,7 +439,9 @@ export async function deleteProductAction(productId: string) {
  * Retrieves a list of active products (or all products if admin is requested).
  */
 export async function getProductsAction(options?: { includeInactive?: boolean }) {
-  const supabase = await createActionClient();
+  const supabase = options?.includeInactive
+    ? await createActionClient()
+    : createPublicClient();
   
   let query = supabase
     .from('products')
@@ -464,7 +470,7 @@ export async function getProductsAction(options?: { includeInactive?: boolean })
  * Retrieves a single product by ID with all of its images.
  */
 export async function getProductAction(productId: string) {
-  const supabase = await createActionClient();
+  const supabase = createPublicClient();
 
   const { data, error } = await supabase
     .from('products')

@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import crypto from 'crypto';
 import { getDomainFromHeaders, isDomainMatching, parseRequestBody, isLocalhostDomain } from '../../../../lib/supabase/get-domain';
 import { createAdminClient } from '../../../../lib/supabase/admin';
 
@@ -16,7 +15,6 @@ export async function POST(request: Request) {
       body?.website ||
       null;
     const domain = getDomainFromHeaders(request, fallbackDomain);
-    console.log('Domain::', domain);
 
     const { email, license_key, licenseKey, plugin_name, pluginName } = body || {};
     const incomingLicenseKey = license_key || licenseKey;
@@ -107,15 +105,25 @@ export async function POST(request: Request) {
 
     const isTestMode = isLocalhostDomain(trimmedDomain);
 
+    // Run domain verification and product API key lookup in parallel to minimize function duration
+    const [domainsResult, productResult] = await Promise.all([
+      !isTestMode
+        ? supabaseAdmin
+            .from('purchased_domains')
+            .select('id, domain_name, is_active')
+            .eq('order_id', order.id)
+        : Promise.resolve({ data: null, error: null }),
+      supabaseAdmin
+        .from('products')
+        .select('api_key')
+        .eq('id', license.product_id)
+        .single(),
+    ]);
+
     // If not localhost, verify domain matches registered purchased_domains
     if (!isTestMode) {
-      const { data: dbDomains, error: domainsError } = await supabaseAdmin
-        .from('purchased_domains')
-        .select('id, domain_name, is_active')
-        .eq('order_id', order.id);
-
-      if (domainsError) {
-        console.error('Error fetching purchased_domains:', domainsError);
+      if (domainsResult.error) {
+        console.error('Error fetching purchased_domains:', domainsResult.error);
         return NextResponse.json(
           { status: false, error: 'Database error verifying domain.' },
           { status: 500 }
@@ -123,6 +131,7 @@ export async function POST(request: Request) {
       }
 
       let hasMatchingActiveDomain = false;
+      const dbDomains = domainsResult.data;
 
       if (dbDomains && dbDomains.length > 0) {
         for (const slot of dbDomains) {
@@ -141,38 +150,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // Fetch custom API key associated with the product
-    let productApiKey = null;
-    try {
-      const { data: productData } = await supabaseAdmin
-        .from('products')
-        .select('api_key')
-        .eq('id', license.product_id)
-        .single();
-      productApiKey = productData?.api_key || null;
-    } catch (dbErr) {
-      console.error('Failed to retrieve product API key:', dbErr);
-    }
-
-    // License is valid! Retrieve Google OAuth credentials from env
-    const googleClientId = process.env.GOOGLE_CLIENT_ID || '';
-    const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-
-    // Encrypt the credentials
-    const credentialsPayload = JSON.stringify({
-      google_client_id: googleClientId,
-      google_client_secret: googleClientSecret,
-    });
-
-    const encryptionSecret = process.env.LICENSE_ENCRYPTION_KEY || 'super-admin-app-secret-license-key-encryption-key-2026';
-    // Deriving a 32-byte key using SHA-256 hash of the secret
-    const key = crypto.createHash('sha256').update(encryptionSecret).digest();
-
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
-
-    let encrypted = cipher.update(credentialsPayload, 'utf8', 'base64');
-    encrypted += cipher.final('base64');
+    const productApiKey = productResult.data?.api_key || null;
 
     const responseData: any = {
       status: true,

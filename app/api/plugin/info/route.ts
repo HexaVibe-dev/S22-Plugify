@@ -63,7 +63,12 @@ export async function GET(request: Request) {
       }
     };
 
-    return NextResponse.json(responsePayload);
+    return NextResponse.json(responsePayload, {
+      headers: {
+        // Cache plugin metadata on Vercel Edge CDN for 5 min, serve stale up to 1 hr while revalidating
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
+      },
+    });
   } catch (error: any) {
     console.error('Plugin info endpoint internal error:', error);
     return NextResponse.json({ status: false, error: 'Internal server error.' }, { status: 500 });

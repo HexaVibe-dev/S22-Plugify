@@ -5,9 +5,11 @@ import { SettingsClient } from '../../../components/admin/settings-client';
 export const revalidate = 0; // Prevent cache to read active key configs
 
 export default async function AdminSettingsPage() {
-  const appSettings = await getAppSettingsAction();
-  const smtpSettings = await getSmtpSettingsAction();
-  const stripeSettings = await getStripeSettingsAction();
+  const [appSettings, smtpSettings, stripeSettings] = await Promise.all([
+    getAppSettingsAction(),
+    getSmtpSettingsAction(),
+    getStripeSettingsAction(),
+  ]);
 
   return (
     <div className="space-y-6">

@@ -7,10 +7,9 @@ import { Footer } from './footer';
 
 interface ConditionalLayoutProps {
   children: React.ReactNode;
-  user: any;
 }
 
-export function ConditionalLayout({ children, user }: ConditionalLayoutProps) {
+export function ConditionalLayout({ children }: ConditionalLayoutProps) {
   const pathname = usePathname();
   const isAdmin = pathname.startsWith('/admin');
 
@@ -20,7 +19,7 @@ export function ConditionalLayout({ children, user }: ConditionalLayoutProps) {
 
   return (
     <>
-      <Header user={user} />
+      <Header />
       <main className="flex-1 flex flex-col">{children}</main>
       <Footer />
     </>

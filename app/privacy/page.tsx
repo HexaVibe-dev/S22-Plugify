@@ -4,7 +4,7 @@ import { ShieldCheck, Clock, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { DownloadPdfButton } from '../../components/ui/download-pdf-button';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 3600;
 
 export default async function PrivacyPage() {
   const settings = await getAppSettingsAction();
