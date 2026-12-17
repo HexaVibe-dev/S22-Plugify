@@ -1,13 +1,11 @@
 import * as React from 'react';
 import { redirect } from 'next/navigation';
-import { createClient } from '../../lib/supabase/server';
+import { getAuthUser } from '../../lib/supabase/server';
 
 export default async function CustomerLayout({ children }: { children: React.ReactNode }) {
   let user = null;
   try {
-    const supabase = await createClient();
-    const { data } = await supabase.auth.getUser();
-    user = data?.user || null;
+    user = await getAuthUser();
   } catch (error) {
     console.error('Failed to resolve auth session in CustomerLayout:', error);
   }

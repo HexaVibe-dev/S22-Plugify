@@ -8,39 +8,90 @@ import { NotificationBell } from '../ui/notification-bell';
 import { useCartStore } from '../../lib/store/use-cart-store';
 import { Button } from '../ui/button';
 import { signOutAction } from '../../app/actions/auth';
+import { createClient } from '../../lib/supabase/client';
 import { useToast } from '../ui/toast';
 
-interface HeaderProps {
-  user: {
-    id: string;
-    email: string;
-    first_name?: string;
-    last_name?: string;
-    role?: string;
-  } | null;
+interface HeaderUser {
+  id: string;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  role?: string;
 }
 
-export function Header({ user }: HeaderProps) {
+export function Header() {
   const router = useRouter();
   const { showToast } = useToast();
   const cartItems = useCartStore((state) => state.items);
+  const [user, setUser] = React.useState<HeaderUser | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [scrolled, setScrolled] = React.useState(false);
 
   // Cart item count sum
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
+  // Resolve auth session client-side so RootLayout & public pages stay Static/ISR on Vercel
+  React.useEffect(() => {
+    const supabase = createClient();
+    let active = true;
+
+    const loadUser = async (authUser: { id: string; email?: string } | null) => {
+      if (!authUser) {
+        if (active) setUser(null);
+        return;
+      }
+
+      const { data: dbUser } = await supabase
+        .from('users')
+        .select('id, email, first_name, last_name, role')
+        .eq('id', authUser.id)
+        .single();
+
+      if (!active) return;
+
+      if (dbUser) {
+        setUser({
+          id: dbUser.id,
+          email: dbUser.email || authUser.email || '',
+          first_name: dbUser.first_name || '',
+          last_name: dbUser.last_name || '',
+          role: dbUser.role || 'customer',
+        });
+      } else {
+        setUser({
+          id: authUser.id,
+          email: authUser.email || '',
+          role: 'customer',
+        });
+      }
+    };
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      loadUser(session?.user ?? null);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadUser(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   React.useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 10);
     };
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   const handleSignOut = async () => {
     const res = await signOutAction();
     if (res.success) {
+      setUser(null);
       showToast('Signed out', 'success', 'Successfully logged out of your session.');
       router.push('/');
       router.refresh();

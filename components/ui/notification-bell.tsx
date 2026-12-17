@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck, Package, AlertTriangle, Info, X } from 'lucide-react';
 import { getNotificationsAction, markNotificationReadAction, markAllNotificationsReadAction } from '../../app/actions/notifications';
 import type { Notification } from '../../app/actions/notifications';
@@ -51,32 +52,31 @@ function getNotifIcon(title: string) {
 
 export function NotificationBell({ variant = 'customer', align = 'right' }: NotificationBellProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = React.useState(false);
-  const [notifications, setNotifications] = React.useState<Notification[]>([]);
-  const [loading, setLoading] = React.useState(false);
   const [markingAll, setMarkingAll] = React.useState(false);
   const dropdownRef = React.useRef<HTMLDivElement>(null);
 
+  // Deduplicate across mobile/desktop mounted instances and cache for 60s
+  const { data: notifications = [], isLoading: loading, refetch } = useQuery<Notification[]>({
+    queryKey: ['notifications'],
+    queryFn: async () => {
+      const res = await getNotificationsAction();
+      return res.notifications;
+    },
+    staleTime: 60 * 1000,
+  });
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const fetchNotifications = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getNotificationsAction();
-      setNotifications(res.notifications);
-    } finally {
-      setLoading(false);
+  // Refresh only if data is stale when user opens the dropdown
+  React.useEffect(() => {
+    if (open) {
+      const state = queryClient.getQueryState(['notifications']);
+      const isStale = !state?.dataUpdatedAt || Date.now() - state.dataUpdatedAt > 60 * 1000;
+      if (isStale) refetch();
     }
-  }, []);
-
-  // Fetch on mount & when panel opens
-  React.useEffect(() => {
-    fetchNotifications();
-  }, [fetchNotifications]);
-
-  React.useEffect(() => {
-    if (open) fetchNotifications();
-  }, [open, fetchNotifications]);
+  }, [open, queryClient, refetch]);
 
   // Close on outside click
   React.useEffect(() => {
@@ -90,7 +90,7 @@ export function NotificationBell({ variant = 'customer', align = 'right' }: Noti
   }, [open]);
 
   const handleMarkRead = async (id: string) => {
-    setNotifications((prev) =>
+    queryClient.setQueryData<Notification[]>(['notifications'], (prev = []) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
     await markNotificationReadAction(id);
@@ -107,7 +107,9 @@ export function NotificationBell({ variant = 'customer', align = 'right' }: Noti
 
   const handleMarkAllRead = async () => {
     setMarkingAll(true);
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    queryClient.setQueryData<Notification[]>(['notifications'], (prev = []) =>
+      prev.map((n) => ({ ...n, read: true }))
+    );
     await markAllNotificationsReadAction();
     setMarkingAll(false);
   };

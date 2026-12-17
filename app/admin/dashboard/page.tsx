@@ -13,42 +13,39 @@ export default async function AdminDashboardPage() {
   try {
     const supabase = await createClient();
 
-    // 1. Fetch total revenue (sum of payments succeeded)
-    const { data: payments } = await supabase
-      .from('payments')
-      .select('amount')
-      .eq('status', 'succeeded');
-    totalRevenue = payments?.reduce((sum, p) => sum + Number(p.amount), 0) || 0;
+    // Run independent dashboard queries in parallel to cut Serverless Function duration
+    const [paymentsRes, custRes, prodRes, ordersRes] = await Promise.all([
+      supabase
+        .from('payments')
+        .select('amount')
+        .eq('status', 'succeeded'),
+      supabase
+        .from('users')
+        .select('*', { count: 'exact', head: true })
+        .eq('role', 'customer'),
+      supabase
+        .from('products')
+        .select('*', { count: 'exact', head: true }),
+      supabase
+        .from('orders')
+        .select(`
+          id,
+          order_number,
+          total,
+          status,
+          created_at,
+          billing_first_name,
+          billing_last_name,
+          billing_email
+        `)
+        .order('created_at', { ascending: false })
+        .limit(5),
+    ]);
 
-    // 2. Fetch customer count
-    const { count: custCount } = await supabase
-      .from('users')
-      .select('*', { count: 'exact', head: true })
-      .eq('role', 'customer');
-    customerCount = custCount || 0;
-
-    // 3. Fetch product count
-    const { count: prodCount } = await supabase
-      .from('products')
-      .select('*', { count: 'exact', head: true });
-    productCount = prodCount || 0;
-
-    // 4. Fetch recent orders
-    const { data: recOrds } = await supabase
-      .from('orders')
-      .select(`
-        id,
-        order_number,
-        total,
-        status,
-        created_at,
-        billing_first_name,
-        billing_last_name,
-        billing_email
-      `)
-      .order('created_at', { ascending: false })
-      .limit(5);
-    recentOrders = recOrds || [];
+    totalRevenue = paymentsRes.data?.reduce((sum, p) => sum + Number(p.amount), 0) || 0;
+    customerCount = custRes.count || 0;
+    productCount = prodRes.count || 0;
+    recentOrders = ordersRes.data || [];
   } catch (error) {
     console.error('Failed to load admin dashboard metrics:', error);
   }

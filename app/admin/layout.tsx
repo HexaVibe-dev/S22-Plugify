@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { redirect } from 'next/navigation';
-import { createClient } from '../../lib/supabase/server';
+import { createClient, getAuthUser } from '../../lib/supabase/server';
 import { AdminSidebar } from '../../components/admin/sidebar';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -8,14 +8,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   let dbUser = null;
   
   try {
-    const supabase = await createClient();
-    const { data } = await supabase.auth.getUser();
-    user = data?.user || null;
+    user = await getAuthUser();
 
     if (user) {
+      const supabase = await createClient();
       const { data: dbUserData } = await supabase
         .from('users')
-        .select('*')
+        .select('first_name, last_name, email, role')
         .eq('id', user.id)
         .single();
       dbUser = dbUserData;

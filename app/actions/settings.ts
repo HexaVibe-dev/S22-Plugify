@@ -1,6 +1,7 @@
 'use server';
 
 import { createActionClient } from '../../lib/supabase/action';
+import { createPublicClient } from '../../lib/supabase/public';
 import { verifySmtpConnection } from '../../lib/email/mailer';
 import Stripe from 'stripe';
 import { revalidatePath } from 'next/cache';
@@ -19,7 +20,7 @@ function maskSecret(val?: string) {
 // ====================================================================
 
 export async function getAppSettingsAction() {
-  const supabase = await createActionClient();
+  const supabase = createPublicClient();
   const { data, error } = await supabase
     .from('app_settings')
     .select('*')

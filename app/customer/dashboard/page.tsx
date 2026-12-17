@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { createClient } from '../../../lib/supabase/server';
+import { getAuthUser } from '../../../lib/supabase/server';
 import { createAdminClient } from '../../../lib/supabase/admin';
 import { CustomerDashboardClient } from '../../../components/customer/customer-dashboard-client';
 
@@ -15,78 +15,76 @@ export default async function CustomerDashboardPage() {
   let notifications: any[] = [];
 
   try {
-    const supabase = await createClient();
-    const { data } = await supabase.auth.getUser();
-    authUser = data?.user || null;
+    authUser = await getAuthUser();
 
     if (authUser) {
-      // Use service-role client on the server to bypass RLS policies
+      // Use service-role singleton client and run all 6 independent queries in parallel
       const supabaseAdmin = createAdminClient();
 
-      // 1. Fetch user profile from DB
-      const { data: profile } = await supabaseAdmin
-        .from('users')
-        .select(`
-          *,
-          profiles (*)
-        `)
-        .eq('id', authUser.id)
-        .single();
-      userProfile = profile;
-
-      // 2. Fetch active subscriptions with product details
-      const { data: subs } = await supabaseAdmin
-        .from('subscriptions')
-        .select(`
-          *,
-          products (name, price)
-        `)
-        .eq('user_id', authUser.id)
-        .order('created_at', { ascending: false });
-      subscriptions = subs || [];
-
-      // 3. Fetch customer's paid orders to list purchased software
-      const { data: ords } = await supabaseAdmin
-        .from('orders')
-        .select(`
-          *,
-          order_items (
+      const [
+        profileRes,
+        subsRes,
+        ordersRes,
+        domainsRes,
+        licensesRes,
+        notifsRes,
+      ] = await Promise.all([
+        supabaseAdmin
+          .from('users')
+          .select(`
             *,
-            products (
-              slug,
-              plugin_file_url
+            profiles (*)
+          `)
+          .eq('id', authUser.id)
+          .single(),
+        supabaseAdmin
+          .from('subscriptions')
+          .select(`
+            *,
+            products (name, price)
+          `)
+          .eq('user_id', authUser.id)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('orders')
+          .select(`
+            *,
+            order_items (
+              *,
+              products (
+                slug,
+                plugin_file_url
+              )
             )
-          )
-        `)
-        .eq('user_id', authUser.id)
-        .order('created_at', { ascending: false });
-      orders = ords || [];
+          `)
+          .eq('user_id', authUser.id)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('purchased_domains')
+          .select(`
+            *,
+            products (name)
+          `)
+          .eq('user_id', authUser.id)
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('license_keys')
+          .select('*')
+          .eq('user_id', authUser.id),
+        supabaseAdmin
+          .from('notifications')
+          .select('*')
+          .eq('user_id', authUser.id)
+          .order('created_at', { ascending: false })
+          .limit(50),
+      ]);
 
-      // 3b. Fetch customer's purchased domains configuration slots
-      const { data: domains } = await supabaseAdmin
-        .from('purchased_domains')
-        .select(`
-          *,
-          products (name)
-        `)
-        .eq('user_id', authUser.id)
-        .order('created_at', { ascending: false });
-      purchasedDomains = domains || [];
-
-      // 3c. Fetch customer's license keys
-      const { data: licenses } = await supabaseAdmin
-        .from('license_keys')
-        .select('*')
-        .eq('user_id', authUser.id);
-      licenseKeys = licenses || [];
-
-      // 4. Fetch unread notifications
-      const { data: notifs } = await supabaseAdmin
-        .from('notifications')
-        .select('*')
-        .eq('user_id', authUser.id)
-        .order('created_at', { ascending: false });
-      notifications = notifs || [];
+      userProfile = profileRes.data;
+      subscriptions = subsRes.data || [];
+      orders = ordersRes.data || [];
+      purchasedDomains = domainsRes.data || [];
+      licenseKeys = licensesRes.data || [];
+      notifications = notifsRes.data || [];
     }
   } catch (error) {
     console.error('Failed to load customer dashboard data:', error);

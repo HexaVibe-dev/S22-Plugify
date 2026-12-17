@@ -1,7 +1,26 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
+const AUTH_ROUTES = new Set(['/signin', '/signup', '/forgot-password', '/reset-password']);
+
 export async function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const isAuthRoute = AUTH_ROUTES.has(path);
+  const isAdminRoute = path.startsWith('/admin');
+  const isCustomerRoute = path.startsWith('/customer');
+
+  // Fast-path: if there is no Supabase auth cookie at all, avoid creating a client
+  // or making any network round-trip to Supabase Auth.
+  const hasSupabaseCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'));
+  if (!hasSupabaseCookie) {
+    if (isAdminRoute || isCustomerRoute) {
+      const redirectUrl = new URL('/signin', request.url);
+      redirectUrl.searchParams.set('redirectTo', path);
+      return NextResponse.redirect(redirectUrl);
+    }
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({
     request,
   });
@@ -28,19 +47,12 @@ export async function proxy(request: NextRequest) {
         fetch: (url, options) => {
           return fetch(url, {
             ...options,
-            signal: options?.signal || AbortSignal.timeout(15000),
+            signal: options?.signal || AbortSignal.timeout(10000),
           });
         },
       },
     }
   );
-
-  const path = request.nextUrl.pathname;
-
-  // Let stripe webhook bypass auth checks
-  if (path.startsWith('/api/webhooks')) {
-    return response;
-  }
 
   let user = null;
   let role = 'customer';
@@ -54,13 +66,11 @@ export async function proxy(request: NextRequest) {
         authError.code?.includes('refresh_token') ||
         authError.message?.toLowerCase().includes('refresh token')
       ) {
-        // Clear all Supabase cookies to prevent subsequent requests from failing/logging errors
         const sbCookies = request.cookies.getAll().filter((c) => c.name.startsWith('sb-'));
         sbCookies.forEach((c) => {
           request.cookies.delete(c.name);
         });
 
-        // Recreate the response to forward the modified cookies and delete them in browser
         response = NextResponse.next({
           request,
         });
@@ -72,7 +82,8 @@ export async function proxy(request: NextRequest) {
 
     user = authData?.user || null;
 
-    if (user) {
+    // Only query the users table for role when the route decision actually depends on role
+    if (user && (isAdminRoute || isAuthRoute)) {
       const { data: dbUser } = await supabase
         .from('users')
         .select('role')
@@ -84,10 +95,6 @@ export async function proxy(request: NextRequest) {
     console.error('Supabase authentication or DB connection failed in proxy:', err);
   }
 
-  const isAuthRoute = ['/signin', '/signup', '/forgot-password', '/reset-password'].includes(path);
-  const isAdminRoute = path.startsWith('/admin');
-  const isCustomerRoute = path.startsWith('/customer');
-
   if (user) {
     if (isAuthRoute) {
       const dest = role === 'admin' ? '/admin/dashboard' : '/customer/dashboard';
@@ -97,19 +104,23 @@ export async function proxy(request: NextRequest) {
     if (isAdminRoute && role !== 'admin') {
       return NextResponse.redirect(new URL('/customer/dashboard', request.url));
     }
-  } else {
-    if (isAdminRoute || isCustomerRoute) {
-      const redirectUrl = new URL('/signin', request.url);
-      redirectUrl.searchParams.set('redirectTo', path);
-      return NextResponse.redirect(redirectUrl);
-    }
+  } else if (isAdminRoute || isCustomerRoute) {
+    const redirectUrl = new URL('/signin', request.url);
+    redirectUrl.searchParams.set('redirectTo', path);
+    return NextResponse.redirect(redirectUrl);
   }
 
   return response;
 }
 
 export const config = {
+  // Only run proxy on protected and auth routes — skip public pages, static assets, and API routes
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/admin/:path*',
+    '/customer/:path*',
+    '/signin',
+    '/signup',
+    '/forgot-password',
+    '/reset-password',
   ],
 };

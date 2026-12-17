@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import dns from 'dns';
 
 // Force IPv4 resolution order to prevent IPv6 DNS stalls on Windows
@@ -53,3 +54,13 @@ export async function createClient() {
     }
   );
 }
+
+/**
+ * Request-memoized helper to resolve the authenticated Supabase user once per SSR request,
+ * preventing duplicate Auth network round-trips across nested layouts and pages.
+ */
+export const getAuthUser = cache(async () => {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getUser();
+  return data?.user ?? null;
+});
